@@ -1,0 +1,24 @@
+html, body { margin: 0; height: 100%; background: #14201c; color: #fff; font: 18px sans-serif; }
+body { display: grid; place-items: center; }
+
+#field { position: relative; width: 640px; height: 480px; overflow: hidden; background: #1e312a; }
+#score { position: absolute; margin: 0; left: 16px; top: 12px; }
+
+.target {
+  position: absolute;
+  left: 0;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffb84d;
+  cursor: pointer;
+  animation: cross 3s linear forwards;
+  transition: background-color 0.5s linear;
+}
+.target.hit { background: #5dd39e; pointer-events: none; }
+
+@keyframes cross {
+  from { transform: translateX(0); }
+  to { transform: translateX(600px); }
+}

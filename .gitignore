@@ -22,3 +22,7 @@
 *.code-workspace
 .history/
 *.vsix
+
+# CMake 빌드 결과물
+build/
+compile_commands.json
