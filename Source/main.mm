@@ -2,6 +2,7 @@
 #import <MetalKit/MetalKit.h>
 
 #import "GameView.h"
+#import "Language.h"
 #import "SelfTest.h"
 #include "imgui.h"
 #include "imgui_impl_metal.h"
@@ -9,6 +10,7 @@
 
 static const float kToolbarHeight = 48.0f;
 static const float kSidebarWidth = 240.0f;
+static const float kLanguageButtonWidth = 84.0f;
 
 @interface AppDelegate : NSObject <NSApplicationDelegate, MTKViewDelegate>
 @end
@@ -25,7 +27,7 @@ static const float kSidebarWidth = 240.0f;
 - (void)applicationDidFinishLaunching:(NSNotification*)notification {
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     if (!device) {
-        fprintf(stderr, "Metal을 지원하지 않는 Mac입니다.\n");
+        fprintf(stderr, "%s\n", Tr("Metal을 지원하지 않는 Mac입니다.", "This Mac does not support Metal."));
         exit(1);
     }
     _queue = [device newCommandQueue];
@@ -75,7 +77,9 @@ static const float kSidebarWidth = 240.0f;
     if (selfTest != NSNotFound && selfTest + 1 < arguments.count) {
         NSArray<NSString*>* names =
             [arguments subarrayWithRange:NSMakeRange(selfTest + 1, arguments.count - selfTest - 1)];
-        // 동시에 실행되는 검증 창이 서로를 완전히 가리지 않게 어긋나게 둔다.
+        // 창이 완전히 가려지면 macOS가 웹뷰의 화면 갱신을 멈춘다.
+        // 검증 중에는 창을 항상 위에 두고, 동시에 실행되는 창끼리도 가리지 않게 어긋나게 둔다.
+        _window.level = NSFloatingWindowLevel;
         NSPoint origin = _window.frame.origin;
         CGFloat offset = 80.0 * [_gameNames indexOfObject:names[0]];
         [_window setFrameOrigin:NSMakePoint(origin.x + offset, origin.y - offset)];
@@ -100,11 +104,11 @@ static const float kSidebarWidth = 240.0f;
 - (void)buildMenu {
     NSMenu* bar = [[NSMenu alloc] init];
     NSMenu* app = [[NSMenu alloc] init];
-    [app addItemWithTitle:@"HTML Game Editor 종료" action:@selector(terminate:) keyEquivalent:@"q"];
-    NSMenu* run = [[NSMenu alloc] initWithTitle:@"실행"];
-    [run addItemWithTitle:@"재생/정지" action:@selector(togglePlay:) keyEquivalent:@"p"];
-    [run addItemWithTitle:@"한 프레임 진행" action:@selector(stepFrame:) keyEquivalent:@"]"];
-    [run addItemWithTitle:@"처음부터" action:@selector(restart:) keyEquivalent:@"r"];
+    [app addItemWithTitle:@(Tr("HTML Game Editor 종료", "Quit HTML Game Editor")) action:@selector(terminate:) keyEquivalent:@"q"];
+    NSMenu* run = [[NSMenu alloc] initWithTitle:@(Tr("실행", "Run"))];
+    [run addItemWithTitle:@(Tr("재생/정지", "Play/Pause")) action:@selector(togglePlay:) keyEquivalent:@"p"];
+    [run addItemWithTitle:@(Tr("한 프레임 진행", "Next Frame")) action:@selector(stepFrame:) keyEquivalent:@"]"];
+    [run addItemWithTitle:@(Tr("처음부터", "Restart")) action:@selector(restart:) keyEquivalent:@"r"];
     for (NSMenu* menu in @[ app, run ]) {
         NSMenuItem* item = [[NSMenuItem alloc] init];
         item.submenu = menu;
@@ -113,6 +117,10 @@ static const float kSidebarWidth = 240.0f;
     NSApp.mainMenu = bar;
 }
 
+- (void)toggleLanguage:(id)sender {
+    SetLanguage(CurrentLanguage() == Language::Korean ? Language::English : Language::Korean);
+    [self buildMenu];
+}
 - (void)togglePlay:(id)sender {
     _game.playing ? [_game pause] : [_game play];
 }
@@ -138,16 +146,23 @@ static const float kSidebarWidth = 240.0f;
     ImGui::SetNextWindowSize(ImVec2(size.x, kToolbarHeight));
     ImGui::Begin("Toolbar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
     ImGui::BeginDisabled(!_game.ready);
-    if (ImGui::Button(_game.playing ? "정지" : "재생", ImVec2(72, 30))) [self togglePlay:nil];
+    if (ImGui::Button(_game.playing ? Tr("정지", "Pause") : Tr("재생", "Play"), ImVec2(72, 30))) [self togglePlay:nil];
     ImGui::SameLine();
-    if (ImGui::Button("한 프레임 진행", ImVec2(120, 30))) [self stepFrame:nil];
+    if (ImGui::Button(Tr("한 프레임 진행", "Next Frame"), ImVec2(120, 30))) [self stepFrame:nil];
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("처음부터", ImVec2(84, 30))) [self restart:nil];
+    if (ImGui::Button(Tr("처음부터", "Restart"), ImVec2(84, 30))) [self restart:nil];
     ImGui::SameLine(0, 24);
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("프레임 %ld   시간 %.2f초   %s", (long)_game.frame, _game.timeMs / 1000.0,
-                !_game.ready ? "불러오는 중" : _game.playing ? "재생 중" : "정지됨");
+    const char* status = !_game.ready   ? Tr("불러오는 중", "Loading")
+                         : _game.playing ? Tr("재생 중", "Playing")
+                                         : Tr("정지됨", "Paused");
+    ImGui::Text("%s %ld   %s %.2f%s   %s", Tr("프레임", "Frame"), (long)_game.frame, Tr("시간", "Time"),
+                _game.timeMs / 1000.0, Tr("초", "s"), status);
+
+    // 버튼에는 눌렀을 때 바뀔 언어를 그 언어로 표시한다.
+    ImGui::SameLine(size.x - kLanguageButtonWidth - ImGui::GetStyle().WindowPadding.x);
+    if (ImGui::Button(Tr("English", "한국어"), ImVec2(kLanguageButtonWidth, 30))) [self toggleLanguage:nil];
     ImGui::End();
 }
 
@@ -155,13 +170,13 @@ static const float kSidebarWidth = 240.0f;
     ImGui::SetNextWindowPos(ImVec2(0, kToolbarHeight));
     ImGui::SetNextWindowSize(ImVec2(kSidebarWidth, size.y - kToolbarHeight));
     ImGui::Begin("Sidebar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
-    ImGui::SeparatorText("시험용 게임");
+    ImGui::SeparatorText(Tr("시험용 게임", "Test Games"));
     NSString* current = _game.gameURL.URLByDeletingLastPathComponent.lastPathComponent;
     for (NSString* name in _gameNames) {
         if (ImGui::Selectable(name.UTF8String, [name isEqual:current])) [self openGame:name];
     }
     if (_game.lastError) {
-        ImGui::SeparatorText("오류");
+        ImGui::SeparatorText(Tr("오류", "Error"));
         ImGui::TextWrapped("%s", _game.lastError.UTF8String);
     }
     ImGui::End();

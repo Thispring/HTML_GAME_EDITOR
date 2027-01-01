@@ -27,6 +27,7 @@ target_link_libraries(imgui PUBLIC
 add_executable(HTMLGameEditor MACOSX_BUNDLE
   Source/main.mm
   Source/GameView.mm
+  Source/Language.mm
   Source/SelfTest.mm)
 target_compile_options(HTMLGameEditor PRIVATE -fobjc-arc -Wall -Wextra)
 target_link_libraries(HTMLGameEditor PRIVATE imgui "-framework MetalKit" "-framework WebKit")

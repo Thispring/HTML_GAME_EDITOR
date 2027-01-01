@@ -1,9 +1,13 @@
 #import "GameView.h"
+#import "Language.h"
 
 @interface GameView () <WKScriptMessageHandler, WKNavigationDelegate>
 @end
 
-@implementation GameView
+@implementation GameView {
+    NSString* _lastError;
+    BOOL _crashed;
+}
 
 - (instancetype)init {
     self = [super init];
@@ -64,6 +68,12 @@
     _frame = 0;
     _timeMs = 0;
     _lastError = nil;
+    _crashed = NO;
+}
+
+- (NSString*)lastError {
+    if (!_crashed) return _lastError;
+    return @(Tr("게임 프로세스가 종료되었습니다. 다시 불러오세요.", "The game process ended. Please reload the game."));
 }
 
 #pragma mark - WKScriptMessageHandler
@@ -95,7 +105,7 @@
 
 - (void)webViewWebContentProcessDidTerminate:(WKWebView*)webView {
     [self resetState];
-    _lastError = @"게임 프로세스가 종료되었습니다. 다시 불러오세요.";
+    _crashed = YES;
 }
 
 @end
