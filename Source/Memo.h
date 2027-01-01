@@ -1,5 +1,6 @@
 #pragma once
 #import "GameView.h"
+#import "RequestEncoding.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -29,7 +30,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSURL*)screenshotFor:(Memo*)memo;
 
 // 포함 표시된 메모로 AI 요청문과 그림을 담은 폴더를 만들고, 요청문 파일의 위치를 반환한다.
-- (nullable NSURL*)exportRequest:(NSError**)error;
+// 인코딩에 담을 수 없는 글자가 있으면 아무것도 만들지 않고, 그 글자들을 unsupported로 알린다.
+- (nullable NSURL*)exportRequestWithEncoding:(RequestEncoding*)encoding
+                                        text:(NSString* _Nullable* _Nonnull)text
+                                 unsupported:(NSArray<NSString*>* _Nullable* _Nonnull)unsupported
+                                       error:(NSError**)error;
 
 @end
 

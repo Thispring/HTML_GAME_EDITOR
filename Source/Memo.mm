@@ -150,10 +150,10 @@ static NSString* Quote(NSString* text) {
 
 - (NSString*)requestText:(NSArray<Memo*>*)memos images:(NSDictionary<NSNumber*, NSURL*>*)images {
     NSMutableString* text = [NSMutableString string];
-    [text appendFormat:@"# %s\n\n", Tr("HTML 게임 수정 요청", "HTML game change request")];
-    [text appendFormat:@"- %s: `%@`\n", Tr("게임 폴더", "Game folder"), _gameFile.URLByDeletingLastPathComponent.path];
-    [text appendFormat:@"- %s: `%@`\n\n", Tr("시작 파일", "Entry file"), _gameFile.lastPathComponent];
-    [text appendFormat:@"%s\n\n", Tr(
+    [text appendFormat:@"# %@\n\n", TrString("HTML 게임 수정 요청", "HTML game change request")];
+    [text appendFormat:@"- %@: `%@`\n", TrString("게임 폴더", "Game folder"), _gameFile.URLByDeletingLastPathComponent.path];
+    [text appendFormat:@"- %@: `%@`\n\n", TrString("시작 파일", "Entry file"), _gameFile.lastPathComponent];
+    [text appendFormat:@"%@\n\n", TrString(
         "아래 메모에 적힌 내용만 수정하고, 나머지 동작과 디자인은 그대로 두세요. "
         "메모는 게임을 특정 프레임에서 멈추고 남긴 것이며, 스크린샷의 빨간 원이 클릭한 위치입니다. "
         "수정이 끝나면 바꾼 파일과 내용을 메모 번호별로 요약하세요.",
@@ -163,40 +163,43 @@ static NSString* Quote(NSString* text) {
     for (Memo* memo in memos) {
         GamePick* pick = memo.pick;
         NSDictionary* target = pick.target;
-        [text appendFormat:@"## %s %ld\n\n", Tr("메모", "Memo"), (long)memo.number];
-        [text appendFormat:@"- %s: %ld (%.2f%s)\n", Tr("프레임", "Frame"), (long)pick.frame, pick.timeMs / 1000, Tr("초", "s")];
+        [text appendFormat:@"## %@ %ld\n\n", TrString("메모", "Memo"), (long)memo.number];
+        [text appendFormat:@"- %@: %ld (%.2f%@)\n", TrString("프레임", "Frame"), (long)pick.frame, pick.timeMs / 1000, TrString("초", "s")];
         if (pick.hasPosition) {
-            [text appendFormat:@"- %s: (%.0f, %.0f), %s %.0f×%.0f\n", Tr("클릭한 위치", "Clicked point"), pick.position.x, pick.position.y,
-                               Tr("게임 화면 크기", "game view size"), pick.viewport.width, pick.viewport.height];
+            [text appendFormat:@"- %@: (%.0f, %.0f), %@ %.0f×%.0f\n", TrString("클릭한 위치", "Clicked point"), pick.position.x, pick.position.y,
+                               TrString("게임 화면 크기", "game view size"), pick.viewport.width, pick.viewport.height];
         } else {
-            [text appendFormat:@"- %s\n", Tr("대상: 화면 전체", "Target: whole screen")];
+            [text appendFormat:@"- %@\n", TrString("대상: 화면 전체", "Target: whole screen")];
         }
         if (target) {
-            [text appendFormat:@"- %s: `%@`\n", Tr("대상 요소", "Target element"), target[@"selector"]];
+            [text appendFormat:@"- %@: `%@`\n", TrString("대상 요소", "Target element"), target[@"selector"]];
             NSArray* canvas = target[@"canvasPosition"];
             NSArray* size = target[@"canvasSize"];
             if (canvas.count == 2 && size.count == 2) {
-                [text appendFormat:@"- %s: (%@, %@), %s %@×%@\n", Tr("Canvas 안의 좌표", "Point in the canvas"), canvas[0], canvas[1],
-                                   Tr("Canvas 크기", "canvas size"), size[0], size[1]];
+                [text appendFormat:@"- %@: (%@, %@), %@ %@×%@\n", TrString("Canvas 안의 좌표", "Point in the canvas"), canvas[0], canvas[1],
+                                   TrString("Canvas 크기", "canvas size"), size[0], size[1]];
             }
-            if (target[@"text"]) [text appendFormat:@"- %s: \"%@\"\n", Tr("요소의 글자", "Element text"), target[@"text"]];
+            if (target[@"text"]) [text appendFormat:@"- %@: \"%@\"\n", TrString("요소의 글자", "Element text"), target[@"text"]];
             if ([target[@"styles"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary* styles = target[@"styles"];
                 NSMutableArray* parts = [NSMutableArray array];
                 for (NSString* key in [styles.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
                     [parts addObject:[NSString stringWithFormat:@"%@: %@", key, styles[key]]];
                 }
-                [text appendFormat:@"- %s: `%@`\n", Tr("적용된 스타일", "Computed styles"), [parts componentsJoinedByString:@"; "]];
+                [text appendFormat:@"- %@: `%@`\n", TrString("적용된 스타일", "Computed styles"), [parts componentsJoinedByString:@"; "]];
             }
         }
-        if (images[@(memo.number)]) [text appendFormat:@"- %s: `%@`\n", Tr("스크린샷", "Screenshot"), images[@(memo.number)].path];
-        [text appendFormat:@"\n**%s**\n\n%@\n\n", Tr("수정할 내용", "What to change"), Quote(memo.text)];
-        if (memo.keep.length) [text appendFormat:@"**%s**\n\n%@\n\n", Tr("유지할 것", "What to keep"), Quote(memo.keep)];
+        if (images[@(memo.number)]) [text appendFormat:@"- %@: `%@`\n", TrString("스크린샷", "Screenshot"), images[@(memo.number)].path];
+        [text appendFormat:@"\n**%@**\n\n%@\n\n", TrString("수정할 내용", "What to change"), Quote(memo.text)];
+        if (memo.keep.length) [text appendFormat:@"**%@**\n\n%@\n\n", TrString("유지할 것", "What to keep"), Quote(memo.keep)];
     }
     return text;
 }
 
-- (NSURL*)exportRequest:(NSError**)error {
+- (NSURL*)exportRequestWithEncoding:(RequestEncoding*)encoding
+                               text:(NSString**)text
+                        unsupported:(NSArray<NSString*>**)unsupported
+                              error:(NSError**)error {
     NSArray<Memo*>* selected = [_memos filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"included == YES"]];
     NSDateFormatter* formatter = [[NSDateFormatter alloc] init];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
@@ -207,19 +210,27 @@ static NSString* Quote(NSString* text) {
     for (int i = 2; [NSFileManager.defaultManager fileExistsAtPath:folder.path]; i++) {
         folder = [exports URLByAppendingPathComponent:[NSString stringWithFormat:@"%@-%d", name, i]];
     }
-    if (![NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:error]) return nil;
-
-    // 나중에 메모를 고쳐도 이미 보낸 요청이 달라지지 않도록 그림을 복사해 둔다.
     NSMutableDictionary<NSNumber*, NSURL*>* images = [NSMutableDictionary dictionary];
     for (Memo* memo in selected) {
-        NSURL* source = [self screenshotFor:memo];
-        if (!source) continue;
-        NSURL* copy = [folder URLByAppendingPathComponent:[NSString stringWithFormat:@"memo-%ld.png", (long)memo.number]];
-        if (![NSFileManager.defaultManager copyItemAtURL:source toURL:copy error:error]) return nil;
-        images[@(memo.number)] = copy;
+        if (![self screenshotFor:memo]) continue;
+        images[@(memo.number)] = [folder URLByAppendingPathComponent:[NSString stringWithFormat:@"memo-%ld.png", (long)memo.number]];
+    }
+
+    *text = [self requestText:selected images:images];
+    NSData* data = [encoding encode:*text];
+    if (!data) {
+        *unsupported = [encoding unsupportedCharactersIn:*text];
+        return nil;
+    }
+
+    if (![NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:error]) return nil;
+    // 나중에 메모를 고쳐도 이미 보낸 요청이 달라지지 않도록 그림을 복사해 둔다.
+    for (Memo* memo in selected) {
+        NSURL* copy = images[@(memo.number)];
+        if (copy && ![NSFileManager.defaultManager copyItemAtURL:[self screenshotFor:memo] toURL:copy error:error]) return nil;
     }
     NSURL* file = [folder URLByAppendingPathComponent:@"request.md"];
-    return [[self requestText:selected images:images] writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:error] ? file : nil;
+    return [data writeToURL:file options:NSDataWritingAtomic error:error] ? file : nil;
 }
 
 @end

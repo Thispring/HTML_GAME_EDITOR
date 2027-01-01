@@ -13,6 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)openGameFile:(NSURL*)htmlFile;
 // 작성 중인 메모가 있으면 버릴지 묻는다. 계속해도 되면 YES.
 - (BOOL)confirmDiscard;
+@property(nonatomic, readonly) BOOL hasUnsavedDraft;
 - (void)save;
 - (void)drawAt:(ImVec2)position size:(ImVec2)size;
 

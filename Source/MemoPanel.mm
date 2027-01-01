@@ -1,4 +1,5 @@
 #import "MemoPanel.h"
+#import "Controls.h"
 #import "Language.h"
 
 @implementation MemoPanel {
@@ -85,9 +86,16 @@ static void SetText(NSScrollView* field, NSString* text) {
     if ([self confirmDiscard]) [self clearDraft];
 }
 
+- (BOOL)hasUnsavedDraft {
+    // 기존 메모를 고치는 동안에는 작성 중이던 글을 따로 보관한다.
+    NSString* text = _editing ? _draftText : Text(_textField);
+    NSString* keep = _editing ? _draftKeep : Text(_keepField);
+    return _draft && (text.length || keep.length);
+}
+
 - (BOOL)confirmDiscard {
     if (![self finishEditing]) return NO;
-    if (!_draft || (!Text(_textField).length && !Text(_keepField).length)) return YES;
+    if (!self.hasUnsavedDraft) return YES;
     NSAlert* alert = [[NSAlert alloc] init];
     alert.messageText = @(Tr("작성 중인 메모를 버릴까요?", "Discard the memo you are writing?"));
     alert.informativeText = @(Tr("저장하지 않은 내용은 되돌릴 수 없습니다.", "Unsaved text cannot be recovered."));
@@ -150,7 +158,7 @@ static void SetText(NSScrollView* field, NSString* text) {
 - (BOOL)store:(Memo*)memo image:(NSData*)png {
     NSError* error = nil;
     if ([_store save:memo screenshot:png error:&error]) return YES;
-    _status = [NSString stringWithFormat:@"%s: %@", Tr("저장하지 못했습니다", "Could not save"), error.localizedDescription];
+    _status = [NSString stringWithFormat:@"%@: %@", TrString("저장하지 못했습니다", "Could not save"), error.localizedDescription];
     return NO;
 }
 
@@ -187,18 +195,40 @@ static void SetText(NSScrollView* field, NSString* text) {
 }
 
 - (void)exportRequest {
-    if (![self finishEditing]) return;
+    if ([self finishEditing]) [self exportWithEncoding:RequestEncoding.selected];
+}
+
+- (void)exportWithEncoding:(RequestEncoding*)encoding {
     NSError* error = nil;
-    NSURL* file = [_store exportRequest:&error];
-    NSString* text = file ? [NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:&error] : nil;
-    if (!text) {
-        _status = [NSString stringWithFormat:@"%s: %@", Tr("내보내지 못했습니다", "Could not export"), error.localizedDescription];
+    NSString* text = nil;
+    NSArray<NSString*>* unsupported = nil;
+    NSURL* file = [_store exportRequestWithEncoding:encoding text:&text unsupported:&unsupported error:&error];
+    if (unsupported) {
+        if ([self confirmUTF8InsteadOf:encoding unsupported:unsupported]) [self exportWithEncoding:RequestEncoding.all[0]];
         return;
     }
+    if (!file) {
+        _status = [NSString stringWithFormat:@"%@: %@", TrString("내보내지 못했습니다", "Could not export"), error.localizedDescription];
+        return;
+    }
+    // 클립보드는 유니코드로 전달되므로 파일 인코딩의 영향을 받지 않는다.
     [NSPasteboard.generalPasteboard clearContents];
     [NSPasteboard.generalPasteboard setString:text forType:NSPasteboardTypeString];
     [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ file ]];
     _status = @(Tr("요청문을 복사했습니다. AI에게 붙여 넣으세요.", "Request copied. Paste it to your AI."));
+}
+
+- (BOOL)confirmUTF8InsteadOf:(RequestEncoding*)encoding unsupported:(NSArray<NSString*>*)characters {
+    const NSUInteger shown = 10;
+    NSString* list = [[characters subarrayWithRange:NSMakeRange(0, MIN(shown, characters.count))] componentsJoinedByString:@"  "];
+    if (characters.count > shown) list = [list stringByAppendingString:@"  …"];
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat:TrString("%@에 담을 수 없는 글자가 있습니다.", "Some characters cannot be saved as %@."), encoding.name];
+    alert.informativeText = [NSString stringWithFormat:@"%@\n\n%@", list,
+                             TrString("이번만 UTF-8로 내보낼까요?", "Export as UTF-8 this time?")];
+    [alert addButtonWithTitle:TrString("UTF-8로 내보내기", "Export as UTF-8")];
+    [alert addButtonWithTitle:TrString("취소", "Cancel")];
+    return [alert runModal] == NSAlertFirstButtonReturn;
 }
 
 #pragma mark - 화면
@@ -238,26 +268,35 @@ static void SetText(NSScrollView* field, NSString* text) {
     ImGui::Spacing();
 
     ImGui::BeginDisabled(!self.canSave);
-    if (ImGui::Button(Tr("저장", "Save"), ImVec2(72, 30))) [self save];
+    const char* save = Tr("저장", "Save");
+    if (ImGui::Button(save, ImVec2(ButtonWidth(save, 72), 30))) [self save];
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button(_editing ? Tr("닫기", "Close") : Tr("취소", "Cancel"), ImVec2(72, 30))) {
+    const char* close = _editing ? Tr("닫기", "Close") : Tr("취소", "Cancel");
+    if (ImGui::Button(close, ImVec2(ButtonWidth(close, 72), 30))) {
         if (_editing) [self finishEditing];
         else [self performSelector:@selector(cancelDraft) withObject:nil afterDelay:0]; // 그리는 도중에 확인 창을 띄우지 않는다
     }
     if (_editing) {
-        ImGui::SameLine();
-        if (NSURL* image = [_store screenshotFor:_editing]) {
-            if (ImGui::Button(Tr("그림", "Image"), ImVec2(60, 30))) [NSWorkspace.sharedWorkspace openURL:image];
+        const char* open = Tr("그림", "Image");
+        const char* remove = Tr("삭제", "Delete");
+        NSURL* image = [_store screenshotFor:_editing];
+        // 글자가 긴 언어에서는 나머지 버튼을 다음 줄에 둔다.
+        float spacing = ImGui::GetStyle().ItemSpacing.x;
+        float rest = spacing + ButtonWidth(remove, 60) + (image ? ButtonWidth(open, 60) + spacing : 0);
+        float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        if (ImGui::GetItemRectMax().x + rest <= right) ImGui::SameLine();
+        if (image) {
+            if (ImGui::Button(open, ImVec2(ButtonWidth(open, 60), 30))) [NSWorkspace.sharedWorkspace openURL:image];
             ImGui::SameLine();
         }
-        if (ImGui::Button(Tr("삭제", "Delete"), ImVec2(60, 30))) [self removeEditing];
+        if (ImGui::Button(remove, ImVec2(ButtonWidth(remove, 60), 30))) [self removeEditing];
     }
 }
 
 - (void)drawList {
     ImGui::SeparatorText(Tr("저장한 메모", "Saved Memos"));
-    const float footer = 72;
+    const float footer = 116;
     ImGui::BeginChild("memos", ImVec2(0, -footer));
     NSInteger included = 0;
     if (!_store.memos.count) ImGui::TextDisabled("%s", Tr("아직 메모가 없습니다.", "No memos yet."));
@@ -280,9 +319,18 @@ static void SetText(NSScrollView* field, NSString* text) {
     }
     ImGui::EndChild();
 
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(Tr("파일 인코딩", "File encoding"));
+    ImGui::SameLine();
+    NSArray<RequestEncoding*>* encodings = RequestEncoding.all;
+    Dropdown("encoding", _host, 0, [encodings valueForKey:@"name"], [encodings indexOfObject:RequestEncoding.selected],
+             ^(NSInteger index) { RequestEncoding.selected = encodings[index]; });
+
     ImGui::BeginDisabled(included == 0);
     NSString* label = [NSString stringWithFormat:@(Tr("AI 요청문 내보내기 (%ld개)", "Export AI Request (%ld)")), (long)included];
-    if (ImGui::Button([label stringByAppendingString:@"###export"].UTF8String, ImVec2(-1, 30))) [self exportRequest];
+    if (ImGui::Button([label stringByAppendingString:@"###export"].UTF8String, ImVec2(-1, 30))) {
+        [self performSelector:@selector(exportRequest) withObject:nil afterDelay:0]; // 그리는 도중에 확인 창을 띄우지 않는다
+    }
     ImGui::EndDisabled();
     if (_status) ImGui::TextWrapped("%s", _status.UTF8String);
 }

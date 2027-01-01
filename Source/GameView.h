@@ -28,6 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)loadGame:(NSURL*)htmlFile;
 - (void)reload;
+// 창을 닫을 때 부른다. 게임과 서버를 멈추고 웹뷰를 놓아준다.
+- (void)close;
 - (void)play;
 - (void)pause;
 - (void)step;

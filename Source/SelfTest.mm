@@ -1,4 +1,5 @@
 #import "SelfTest.h"
+#import "Fonts.h"
 #import "LocalServer.h"
 #import "Memo.h"
 #import <arpa/inet.h>
@@ -141,6 +142,45 @@ static BOOL IsRed(NSBitmapImageRep* image, NSPoint point, CGFloat scale) {
     return color.redComponent > 0.7 && color.greenComponent < 0.45 && color.blueComponent < 0.45;
 }
 
+// 인코딩별로 저장한 파일을 다시 읽어 같은 글인지 확인한다.
+static void RunEncodingChecks(MemoStore* store) {
+    NSDictionary<NSString*, NSArray*>* expected = @{
+        // 읽을 때 쓸 인코딩, 파일 맨 앞의 표시
+        @"utf-8" : @[ @(NSUTF8StringEncoding), @"" ],
+        @"utf-8-bom" : @[ @(NSUTF8StringEncoding), @"efbbbf" ],
+        @"utf-16le" : @[ @(NSUTF16LittleEndianStringEncoding), @"fffe" ],
+        @"utf-32le" : @[ @(NSUTF32LittleEndianStringEncoding), @"fffe0000" ],
+        @"cp949" : @[ @(CFStringConvertEncodingToNSStringEncoding(kCFStringEncodingDOSKorean)), @"" ],
+    };
+    for (RequestEncoding* encoding in RequestEncoding.all) {
+        NSString* text = nil;
+        NSArray<NSString*>* unsupported = nil;
+        NSURL* file = [store exportRequestWithEncoding:encoding text:&text unsupported:&unsupported error:nil];
+        NSData* data = file ? [NSData dataWithContentsOfURL:file] : nil;
+        NSString* mark = expected[encoding.identifier][1];
+        NSMutableString* head = [NSMutableString string];
+        for (NSUInteger i = 0; i < mark.length / 2 && i < data.length; i++) [head appendFormat:@"%02x", ((const uint8_t*)data.bytes)[i]];
+        NSData* body = [data subdataWithRange:NSMakeRange(mark.length / 2, data.length - mark.length / 2)];
+        NSString* read = [[NSString alloc] initWithData:body encoding:[expected[encoding.identifier][0] unsignedIntegerValue]];
+        Check([@"인코딩 " stringByAppendingString:encoding.identifier], [head isEqual:mark] && [read isEqual:text],
+              [NSString stringWithFormat:@"%lu바이트", data.length]);
+    }
+
+    RequestEncoding* cp949 = RequestEncoding.all[4];
+    NSString* decomposed = @"한글 폴더".decomposedStringWithCanonicalMapping;
+    Check(@"나뉜 한글을 합쳐 CP949로 저장", [cp949 encode:decomposed] != nil, @"");
+    Memo* memo = store.memos[0];
+    memo.text = @"점프할 때 🎮 표시";
+    NSURL* exports = [store.folder URLByAppendingPathComponent:@"exports"];
+    NSUInteger before = [NSFileManager.defaultManager contentsOfDirectoryAtPath:exports.path error:nil].count;
+    NSString* text = nil;
+    NSArray<NSString*>* unsupported = nil;
+    NSURL* file = [store exportRequestWithEncoding:cp949 text:&text unsupported:&unsupported error:nil];
+    NSUInteger after = [NSFileManager.defaultManager contentsOfDirectoryAtPath:exports.path error:nil].count;
+    Check(@"담을 수 없는 글자를 알리고 중단", !file && [unsupported isEqual:@[ @"🎮" ]] && before == after,
+          [unsupported componentsJoinedByString:@" "]);
+}
+
 static void RunMemoChecks(GameView* game, NSURL* games, NSURL* temp, void (^done)(void)) {
     Load(game, games, @"css-targets", ^{
         printf("[메모]\n");
@@ -181,7 +221,9 @@ static void RunMemoChecks(GameView* game, NSURL* games, NSURL* temp, void (^done
                             loaded.included && !reopened.memos[1].included;
                 Check(@"다시 열어도 같은 메모", same, [NSString stringWithFormat:@"%lu개", reopened.memos.count]);
 
-                NSURL* request = [reopened exportRequest:&error];
+                NSString* copied = nil;
+                NSArray<NSString*>* unsupported = nil;
+                NSURL* request = [reopened exportRequestWithEncoding:RequestEncoding.all[0] text:&copied unsupported:&unsupported error:&error];
                 NSString* text = request ? [NSString stringWithContentsOfURL:request encoding:NSUTF8StringEncoding error:nil] : nil;
                 NSURL* copy = [request.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"memo-1.png"];
                 BOOL complete = [text containsString:@"> 원을 더 크게\n> \"2배\" 정도"] && [text containsString:@"> 이동 속도"] &&
@@ -189,6 +231,13 @@ static void RunMemoChecks(GameView* game, NSURL* games, NSURL* temp, void (^done
                                 [text containsString:game.gameFile.URLByDeletingLastPathComponent.path] &&
                                 ![text containsString:@"제외할 메모"] && [NSFileManager.defaultManager fileExistsAtPath:copy.path];
                 Check(@"요청문 내보내기", complete, error.localizedDescription ?: request.lastPathComponent);
+                // 앱이 붙이는 문구도 깨지지 않아야 한다. 한글은 한국어 화면에서만 나오므로 언어를 고정해 실행한다.
+                BOOL readable = [text hasPrefix:@"# HTML 게임 수정 요청\n"] && [text containsString:@"- 게임 폴더: `"] &&
+                                [text containsString:@"## 메모 1\n"] && [text containsString:@"(0.02초)"] &&
+                                [text containsString:@"**수정할 내용**"] && [text containsString:@"**유지할 것**"];
+                Check(@"요청문의 한글 문구", readable, [text componentsSeparatedByString:@"\n"][0]);
+                Check(@"복사할 글과 파일이 같음", [copied isEqual:text], @"");
+                RunEncodingChecks(reopened);
                 done();
             }];
         };
@@ -218,23 +267,190 @@ static void RunCanvasPickCheck(GameView* game, NSURL* games, void (^done)(void))
 
 #pragma mark - 실행
 
-NSArray<NSString*>* SelfTestNames(void) {
-    return @[ @"canvas-dodge", @"css-targets", @"module-catch", @"import-memo" ];
+#pragma mark - 여러 창
+
+static void After(NSTimeInterval seconds, void (^block)(void)) {
+    // 확인 창이 떠 있는 동안에도 실행되도록 common mode를 쓴다.
+    NSTimer* timer = [NSTimer timerWithTimeInterval:seconds repeats:NO block:^(NSTimer*) { block(); }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
 }
 
-void RunSelfTest(GameView* game, NSURL* games, NSString* name) {
+// 실제 입력처럼 앱의 이벤트 대기열에 마우스 클릭을 넣는다. point는 왼쪽 위가 원점이다.
+static void Click(EditorWindowController* window, NSPoint point) {
+    NSPoint location = NSMakePoint(point.x, window.window.contentView.bounds.size.height - point.y);
+    NSEventType types[] = {NSEventTypeMouseMoved, NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp};
+    for (int i = 0; i < 3; i++) {
+        NSEventType type = types[i];
+        After(0.1 * i, ^{
+            [NSApp postEvent:[NSEvent mouseEventWithType:type
+                                                location:location
+                                           modifierFlags:0
+                                               timestamp:NSProcessInfo.processInfo.systemUptime
+                                            windowNumber:window.window.windowNumber
+                                                 context:nil
+                                             eventNumber:0
+                                              clickCount:1
+                                                pressure:1]
+                     atStart:NO];
+        });
+    }
+}
+
+static const NSPoint kPlayButton = {80, 23};
+
+static NSUInteger SavedMemoCount(NSURL* htmlFile, NSURL* directory) {
+    return [[MemoStore alloc] initWithGameFile:htmlFile directory:directory].memos.count;
+}
+
+static void TypeMemo(EditorWindowController* window, NSString* text) {
+    [window.game pickWholeScreen];
+    NSTextView* field = (NSTextView*)window.window.firstResponder;
+    if ([field isKindOfClass:NSTextView.class]) [field insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
+}
+
+// 창을 닫으려 하고, 뜨는 확인 창에서 index번째 버튼을 고른다.
+static void CloseAnswering(EditorWindowController* window, NSInteger index, void (^done)(BOOL asked)) {
+    __block BOOL asked = NO;
+    After(0.5, ^{
+        asked = NSApp.modalWindow != nil;
+        if (asked) [NSApp stopModalWithCode:NSAlertFirstButtonReturn + index];
+    });
+    After(1, ^{ done(asked); });
+    [window.window performClose:nil];
+}
+
+static void RunCloseChecks(id<EditorWindowOwner> app) {
+    EditorWindowController* first = app.windows[0];
+    TypeMemo(first, @"쓰던 메모");
+    CloseAnswering(first, 0, ^(BOOL asked) {
+        Check(@"작성 중이면 묻고, 계속 작성하면 창 유지", asked && first.window.visible && app.windows.count == 2, @"");
+        __weak GameView* game = first.game;
+        __weak WKWebView* webView = first.game.webView;
+        __weak NSWindow* window = first.window;
+        CloseAnswering(first, 1, ^(BOOL asked) {
+            EditorWindowController* second = app.windows.lastObject;
+            Check(@"버리면 그 창만 닫힘", asked && app.windows.count == 1 && second.window.visible, @"");
+            NSInteger before = second.game.frame;
+            After(1, ^{
+                Check(@"남은 창은 계속 재생", second.game.playing && second.game.frame > before + 30,
+                      [NSString stringWithFormat:@"%ld프레임", (long)(second.game.frame - before)]);
+                Click(second, kPlayButton);
+                After(0.6, ^{
+                    Check(@"남은 창의 버튼 동작", !second.game.playing, @"");
+                    // 위에서 first를 붙잡은 블록이 모두 끝난 뒤에 확인한다.
+                    After(1, ^{
+                        Check(@"닫은 창의 게임을 메모리에서 정리", !game && !webView && !window,
+                              [NSString stringWithFormat:@"게임 %d, 웹뷰 %d, 창 %d", game != nil, webView != nil, window != nil]);
+                        Finish();
+                    });
+                });
+            });
+        });
+    });
+}
+
+static void RunWindowChecks(id<EditorWindowOwner> app, NSURL* directory) {
+    NSURL* dodge = app.testGames[0];
+    NSURL* targets = app.testGames[1];
+    EditorWindowController* first = app.windows[0];
+    [app openWindowWithGame:targets];
+    EditorWindowController* second = app.windows.lastObject;
+    // 서로 가리지 않게 화면을 반씩 나눈다. 좁은 창의 배치도 함께 확인한다.
+    NSRect screen = first.window.screen.visibleFrame;
+    CGFloat width = floor(screen.size.width / 2);
+    [first.window setFrame:NSMakeRect(screen.origin.x, screen.origin.y, width, 640) display:YES];
+    [second.window setFrame:NSMakeRect(screen.origin.x + width, screen.origin.y, width, 640) display:YES];
+    first.window.level = second.window.level = NSFloatingWindowLevel;
+    [first openGame:dodge];
+
+    NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:kLoadTimeout];
+    WaitUntilReady(first.game, deadline, ^{ WaitUntilReady(second.game, deadline, ^{ After(0.3, ^{
+        printf("[여러 창]\n");
+        Check(@"창마다 다른 게임", app.windows.count == 2 && [first.game.gameFile isEqual:dodge] && [second.game.gameFile isEqual:targets],
+              [NSString stringWithFormat:@"%@, %@", first.window.title, second.window.title]);
+        CGFloat gameWidth = second.game.view.frame.size.width;
+        Check(@"화면 절반 폭에서 게임 목록 접기", second.window.frame.size.width <= width && second.game.view.frame.origin.x == 0 && gameWidth > 350,
+              [NSString stringWithFormat:@"창 %.0f, 게임 %.0f", second.window.frame.size.width, gameWidth]);
+
+        Click(second, kPlayButton);
+        After(0.8, ^{
+            Check(@"클릭한 창만 재생", second.game.playing && !first.game.playing && first.game.frame == 1,
+                  [NSString stringWithFormat:@"%ld, %ld프레임", (long)first.game.frame, (long)second.game.frame]);
+            Click(first, kPlayButton);
+            After(0.8, ^{
+                NSInteger a = first.game.frame, b = second.game.frame;
+                NSDate* start = NSDate.date;
+                After(2, ^{
+                    double seconds = -start.timeIntervalSinceNow;
+                    double fpsA = (first.game.frame - a) / seconds, fpsB = (second.game.frame - b) / seconds;
+                    Check(@"두 게임 동시 재생", first.game.playing && second.game.playing && fpsA > 50 && fpsB > 50,
+                          [NSString stringWithFormat:@"%.1f, %.1f fps", fpsA, fpsB]);
+                    Click(first, kPlayButton);
+                    After(0.6, ^{
+                        Check(@"한 창만 정지", !first.game.playing && second.game.playing, @"");
+
+                        TypeMemo(first, @"첫 번째 창의 메모");
+                        After(1, ^{
+                            [first.memos save];
+                            Check(@"메모는 그 게임에만 저장", SavedMemoCount(dodge, directory) == 1 && SavedMemoCount(targets, directory) == 0, @"");
+
+                            [second openGame:dodge];
+                            Check(@"이미 열린 게임은 그 창을 앞으로", [second.game.gameFile isEqual:targets] && first.window.keyWindow, @"");
+                            [app openWindowWithGame:targets];
+                            Check(@"새 창으로 열어도 중복되지 않음", app.windows.count == 2 && second.window.keyWindow, @"");
+                            RunCloseChecks(app);
+                        });
+                    });
+                });
+            });
+        });
+    }); }); });
+}
+
+// 언어마다 번역한 모든 글자가 글꼴에 있는지 확인한다. 빠진 번역은 빌드할 때 찾는다.
+static void RunLanguageChecks() {
+    for (const LanguageInfo& info : kLanguages) {
+        ImFont* font = FontFor(info.language);
+        NSMutableString* text = [NSMutableString stringWithUTF8String:info.name];
+        if (info.column >= 0) {
+            for (const auto& row : kTranslations) [text appendString:@(row[info.column])];
+        }
+        [text appendString:@"한글 é ñ ã ß Ж ゲーム 游戏 遊戲"]; // 메모에는 다른 언어도 섞어 쓸 수 있다
+        NSMutableOrderedSet<NSString*>* missing = [NSMutableOrderedSet orderedSet];
+        for (NSUInteger i = 0; i < text.length; i++) {
+            unichar character = [text characterAtIndex:i];
+            if (!font->IsGlyphInFont(character)) [missing addObject:[NSString stringWithCharacters:&character length:1]];
+        }
+        Check([@(info.name) stringByAppendingString:@" 글자 표시"], missing.count == 0,
+              missing.count ? [missing.array componentsJoinedByString:@" "] : [NSString stringWithFormat:@"%lu자", text.length]);
+    }
+}
+
+NSArray<NSString*>* SelfTestNames(void) {
+    return @[ @"canvas-dodge", @"css-targets", @"module-catch", @"import-memo", @"languages", @"windows" ];
+}
+
+void RunSelfTest(id<EditorWindowOwner> app, NSURL* games, NSURL* memoDirectory, NSString* name) {
+    GameView* game = app.windows[0].game;
     setvbuf(stdout, nullptr, _IOLBF, 0);
     if (![SelfTestNames() containsObject:name]) {
         Check(@"검증 이름", NO, name);
         Finish();
     }
+    __weak GameView* weakGame = game; // 창을 닫는 검증에서 게임을 붙잡지 않게 한다
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kTotalTimeout * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        GameView* game = weakGame;
         BOOL visible = (game.webView.window.occlusionState & NSWindowOcclusionStateVisible) != 0;
         Check(@"시간 안에 완료", NO, [NSString stringWithFormat:@"%@, ready=%d, frame=%ld, 창 보임=%@",
               game.gameFile.URLByDeletingLastPathComponent.lastPathComponent, game.ready, (long)game.frame, visible ? @"예" : @"아니요"]);
         Finish();
     });
 
+    if ([name isEqual:@"languages"]) {
+        RunLanguageChecks();
+        Finish();
+    }
+    if ([name isEqual:@"windows"]) return RunWindowChecks(app, memoDirectory);
     if ([name isEqual:@"import-memo"]) {
         NSURL* temp = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
         RunServerChecks(temp, ^{

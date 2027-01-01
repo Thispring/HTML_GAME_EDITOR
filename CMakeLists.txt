@@ -4,7 +4,7 @@ project(HTMLGameEditor LANGUAGES CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_OBJCXX_STANDARD 17)
+set(CMAKE_OBJCXX_STANDARD 20) # 번역 누락을 빌드할 때 찾는 consteval에 필요하다
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # VS Code 코드 분석용
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Debug)
@@ -26,12 +26,16 @@ target_link_libraries(imgui PUBLIC
 
 add_executable(HTMLGameEditor MACOSX_BUNDLE
   Source/main.mm
+  Source/Controls.mm
+  Source/EditorWindow.mm
+  Source/Fonts.mm
   Source/GameView.mm
   Source/Language.mm
   Source/LocalServer.mm
   Source/Memo.mm
   Source/MemoPanel.mm
-  Source/SelfTest.mm)
+  Source/SelfTest.mm
+  Source/RequestEncoding.mm)
 target_compile_options(HTMLGameEditor PRIVATE -fobjc-arc -Wall -Wextra)
 target_link_libraries(HTMLGameEditor PRIVATE imgui "-framework MetalKit" "-framework WebKit"
   "-framework Network" "-framework UniformTypeIdentifiers")
@@ -51,6 +55,9 @@ add_custom_target(copy_resources ALL
 add_dependencies(copy_resources HTMLGameEditor)
 
 enable_testing()
-foreach(name canvas-dodge css-targets module-catch import-memo)
-  add_test(NAME ${name} COMMAND HTMLGameEditor --selftest ${name})
+# -language는 저장된 설정을 바꾸지 않고 이번 실행에만 적용된다.
+foreach(name canvas-dodge css-targets module-catch import-memo languages windows)
+  add_test(NAME ${name} COMMAND HTMLGameEditor --selftest ${name} -language ko)
 endforeach()
+# 화면 전체를 둘로 나눠 쓰므로 다른 검증의 창을 가리지 않게 혼자 실행한다.
+set_tests_properties(windows PROPERTIES RUN_SERIAL TRUE)

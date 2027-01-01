@@ -117,6 +117,16 @@ static void DrawMarker(GamePick* pick) {
     [_webView loadRequest:[NSURLRequest requestWithURL:_pageURL]];
 }
 
+- (void)close {
+    _onPick = nil;
+    [_webView stopLoading];
+    // 웹뷰가 이 객체를 붙잡고 있어, 끊지 않으면 창을 닫아도 게임이 계속 돌아간다.
+    [_webView.configuration.userContentController removeScriptMessageHandlerForName:@"editor"];
+    [_webView removeFromSuperview];
+    [_server stop];
+    _server = nil;
+}
+
 - (void)play {
     [self run:@"__editorClock.play()"];
     // 방향키 등이 바로 게임으로 들어가게 한다.
