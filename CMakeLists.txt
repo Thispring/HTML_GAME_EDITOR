@@ -28,10 +28,15 @@ add_executable(HTMLGameEditor MACOSX_BUNDLE
   Source/main.mm
   Source/GameView.mm
   Source/Language.mm
+  Source/LocalServer.mm
+  Source/Memo.mm
+  Source/MemoPanel.mm
   Source/SelfTest.mm)
 target_compile_options(HTMLGameEditor PRIVATE -fobjc-arc -Wall -Wextra)
-target_link_libraries(HTMLGameEditor PRIVATE imgui "-framework MetalKit" "-framework WebKit")
+target_link_libraries(HTMLGameEditor PRIVATE imgui "-framework MetalKit" "-framework WebKit"
+  "-framework Network" "-framework UniformTypeIdentifiers")
 set_target_properties(HTMLGameEditor PROPERTIES
+  MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/Support/Info.plist.in
   MACOSX_BUNDLE_BUNDLE_NAME "HTML Game Editor"
   MACOSX_BUNDLE_GUI_IDENTIFIER "com.thispring.html-game-editor"
   MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1.0")
@@ -46,6 +51,6 @@ add_custom_target(copy_resources ALL
 add_dependencies(copy_resources HTMLGameEditor)
 
 enable_testing()
-foreach(game canvas-dodge css-targets)
-  add_test(NAME time_control_${game} COMMAND HTMLGameEditor --selftest ${game})
+foreach(name canvas-dodge css-targets module-catch import-memo)
+  add_test(NAME ${name} COMMAND HTMLGameEditor --selftest ${name})
 endforeach()

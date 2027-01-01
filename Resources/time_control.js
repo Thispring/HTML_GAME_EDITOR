@@ -192,8 +192,64 @@
     heldMedia.clear();
   };
 
+  // --- 대상 선택 -----------------------------------------------------------
+  // 코드에서 요소를 찾을 수 있도록 짧은 CSS 선택자를 만든다.
+  const selectorFor = (element) => {
+    const parts = [];
+    for (let el = element; el && el !== document.body && parts.length < 4; el = el.parentElement) {
+      if (el.id) {
+        parts.unshift(`#${CSS.escape(el.id)}`);
+        break;
+      }
+      let part = el.localName + [...el.classList].map((name) => `.${CSS.escape(name)}`).join("");
+      const similar = [...(el.parentElement?.children ?? [])].filter((other) => other.localName === el.localName);
+      if (similar.length > 1) part += `:nth-of-type(${similar.indexOf(el) + 1})`;
+      parts.unshift(part);
+    }
+    return parts.join(" > ") || element.localName;
+  };
+
+  const describeElement = (element, x, y) => {
+    const rect = element.getBoundingClientRect();
+    const target = {
+      selector: selectorFor(element),
+      tag: element.localName,
+      rect: [rect.x, rect.y, rect.width, rect.height],
+    };
+    if (element instanceof HTMLCanvasElement) {
+      // 화면 크기와 그림 크기가 다를 수 있으므로 게임 코드가 쓰는 Canvas 좌표도 남긴다.
+      target.canvasSize = [element.width, element.height];
+      target.canvasPosition = [
+        Math.round(((x - rect.x) * element.width) / rect.width),
+        Math.round(((y - rect.y) * element.height) / rect.height),
+      ];
+      return target;
+    }
+    const text = element.innerText?.trim().replace(/\s+/g, " ").slice(0, 80);
+    if (text) target.text = text;
+    const style = getComputedStyle(element);
+    target.styles = {
+      color: style.color,
+      "background-color": style.backgroundColor,
+      "font-size": style.fontSize,
+    };
+    if (style.animationName !== "none") target.styles.animation = `${style.animationName} ${style.animationDuration}`;
+    if (style.transitionDuration !== "0s") {
+      target.styles.transition = `${style.transitionProperty} ${style.transitionDuration}`;
+    }
+    return target;
+  };
+
+  const pick = (x, y) => {
+    const element = document.elementFromPoint(x, y);
+    post({
+      type: "pick", x, y, width: innerWidth, height: innerHeight, frame, time: now,
+      target: element ? describeElement(element, x, y) : null,
+    });
+  };
+
   // --- 입력 ---------------------------------------------------------------
-  // 정지 중에는 입력이 게임 상태를 바꾸지 못하게 막는다.
+  // 정지 중에는 입력이 게임 상태를 바꾸지 못하게 막고, 클릭은 메모할 대상을 고르는 데 쓴다.
   // keyup, pointerup, mouseup, touchend는 키가 눌린 채로 남지 않도록 통과시킨다.
   const blockedWhilePaused = [
     "keydown", "keypress", "pointerdown", "pointermove", "mousedown", "mousemove",
@@ -202,6 +258,7 @@
   for (const type of blockedWhilePaused) {
     window.addEventListener(type, (event) => {
       if (playing) return;
+      if (type === "pointerdown" && event.button === 0) pick(event.clientX, event.clientY);
       event.stopImmediatePropagation();
       if (event.cancelable) event.preventDefault();
     }, { capture: true, passive: false });
@@ -257,6 +314,7 @@
       holdAudio();
       postState();
     },
+    pick,
     // 애니메이션 이벤트가 프레임 사이에 전달되도록 실제 화면 갱신마다 한 프레임씩 진행한다.
     async step(count = 1) {
       clock.pause();

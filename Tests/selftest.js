@@ -18,6 +18,9 @@ const realNow = () => real.contentWindow.performance.now();
 const checks = [];
 const check = (name, ok, detail) => checks.push({ name, ok: Boolean(ok), detail: String(detail) });
 
+// 모듈과 fetch로 불러오는 게임은 실제 시간이 조금 지나야 준비된다
+for (let i = 0; i < 40 && !window.testState; i++) await sleep(50);
+
 // 1. 정지된 상태로 열린다
 const initial = state();
 check("첫 프레임에서 정지", clock.frame === 1 && !clock.playing, `frame=${clock.frame}`);
@@ -66,6 +69,9 @@ if (game === "canvas-dodge") {
   check("소리가 함께 정지, 재생", pausedState === "suspended" && playingState === "running" && audio.state === "suspended",
     `${pausedState} → ${playingState} → ${audio.state}`);
   await audio.close();
+} else if (game === "module-catch") {
+  check("ES 모듈과 fetch로 불러와 진행", near(state().x - initial.x, 2, 0.001) && near(state().y - initial.y, 1.5, 0.001),
+    JSON.stringify(state()));
 } else {
   await clock.step(58); // 60프레임 = 1초
   check("CSS 이동이 게임 시간을 따름", near(state().targetX[0], 200, 4), `x=${state().targetX[0].toFixed(1)} (예상 200)`);
